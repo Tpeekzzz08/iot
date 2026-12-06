@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ Thống Tưới Thông Minh - ESP32</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #16a34a;
+      --primary-dark: #15803d;
+      --danger: #dc2626;
+      --warning: #d97706;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; font-family: "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 980px; margin: 0 auto; }
+
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      background: var(--card); padding: 18px 22px; border-radius: 14px;
+      border: 1px solid var(--border); margin-bottom: 18px; gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 20px; color: var(--primary-dark); }
+    .badge {
+      padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      background: #dcfce7; color: #166534;
+    }
+    .badge.offline { background: #fee2e2; color: #991b1b; }
+
+    .alert-box {
+      display: none; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;
+      padding: 14px 18px; border-radius: 12px; margin-bottom: 18px; font-weight: 600;
+    }
+    .alert-box.show { display: block; }
+
+    .section-title { font-size: 15px; font-weight: 700; color: var(--muted); margin: 20px 0 10px; text-transform: uppercase; }
+
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px;
+    }
+    .card {
+      background: var(--card); padding: 16px; border-radius: 12px;
+      border: 1px solid var(--border); box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    .card .label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    .card .value { font-size: 26px; font-weight: 700; }
+    .ok { color: var(--primary); }
+    .low { color: var(--danger); }
+
+    .control-panel {
+      background: var(--card); padding: 18px; border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+    .mode-bar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); gap: 10px;
+    }
+    .btn-mode {
+      padding: 10px 18px; border: none; border-radius: 10px; font-size: 14px;
+      font-weight: 700; cursor: pointer; color: #fff; background: #2563eb;
+    }
+    .btn-mode.manual { background: var(--warning); }
+
+    .devices {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px;
+    }
+    .dev-btn {
+      padding: 14px 12px; border-radius: 12px; border: 2px solid var(--border);
+      background: #f8fafc; cursor: pointer; text-align: left; transition: 0.15s;
+    }
+    .dev-btn:hover:not(:disabled) { border-color: var(--primary); }
+    .dev-btn.on { background: #dcfce7; border-color: var(--primary); }
+    .dev-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .dev-name { font-weight: 700; font-size: 14px; display: block; margin-bottom: 4px; }
+    .dev-state { font-size: 13px; font-weight: 600; color: var(--muted); }
+    .dev-btn.on .dev-state { color: var(--primary-dark); }
+
+    .test-panel {
+      margin-top: 22px; background: #fffbeb; border: 1px dashed #f59e0b;
+      padding: 16px; border-radius: 12px;
+    }
+    .test-panel h3 { margin: 0 0 8px; font-size: 14px; color: #92400e; }
+    .test-panel p { margin: 0 0 12px; font-size: 13px; color: #78350f; }
+    .test-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn-test {
+      padding: 8px 14px; border: 1px solid #d97706; background: #fff; color: #92400e;
+      border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px;
+    }
+    .btn-test:hover { background: #fef3c7; }
+    #log { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Hệ Thống Tưới Cây Thông Minh (ESP32)</h1>
+      <span id="connStatus" class="badge">Đang kết nối Firebase...</span>
+    </header>
+
+    <div id="alertBox" class="alert-box"></div>
+
+    <div class="section-title">Thông số cảm biến thời gian thực</div>
+    <div class="grid">
+      <div class="card"><div class="label">Nhiệt độ không khí (DHT22)</div><div class="value" id="airTemp">-- °C</div></div>
+      <div class="card"><div class="label">Độ ẩm không khí (DHT22)</div><div class="value" id="airHum">-- %</div></div>
+      <div class="card"><div class="label">Độ ẩm đất</div><div class="value" id="soilMoist">-- %</div></div>
+      <div class="card"><div class="label">Nhiệt độ đất (DS18B20)</div><div class="value" id="soilTemp">-- °C</div></div>
+      <div class="card"><div class="label">Ánh sáng (KY-018)</div><div class="value" id="light">-- %</div></div>
+      <div class="card"><div class="label">Mực nước (Thùng H1)</div><div class="value" id="waterLevel">--</div></div>
+      <div class="card"><div class="label">Mực phân bón (Thùng H2)</div><div class="value" id="fertLevel">--</div></div>
+    </div>
+
+    <div class="section-title">Bảng điều khiển thiết bị</div>
+    <div class="control-panel">
+      <div class="mode-bar">
+        <div>
+          <strong>Chế độ hiện tại: </strong>
+          <span id="modeText" style="font-weight:700; color:#2563eb;">Đang tải...</span>
+          <div style="font-size:12px; color:#64748b; margin-top:3px;">
+            Chuyển sang chế độ Thủ công (MANUAL) để bật/tắt từng thiết bị từ xa.
+          </div>
+        </div>
+        <button id="btnMode" class="btn-mode" onclick="toggleMode()">Chuyển chế độ</button>
+      </div>
+
+      <div class="devices">
+        <button class="dev-btn" id="btn-drip" onclick="toggleDevice('drip')">
+          <span class="dev-name">Bơm tưới nhỏ giọt</span>
+          <span class="dev-state" id="st-drip">TẮT</span>
+        </button>
+        <button class="dev-btn" id="btn-mist" onclick="toggleDevice('mist')">
+          <span class="dev-name">Bơm phun sương</span>
+          <span class="dev-state" id="st-mist">TẮT</span>
+        </button>
+        <button class="dev-btn" id="btn-fert" onclick="toggleDevice('fert')">
+          <span class="dev-name">Bơm phân bón</span>
+          <span class="dev-state" id="st-fert">TẮT</span>
+        </button>
+        <button class="dev-btn" id="btn-fan" onclick="toggleDevice('fan')">
+          <span class="dev-name">Quạt làm mát 12V</span>
+          <span class="dev-state" id="st-fan">TẮT</span>
+        </button>
+        <button class="dev-btn" id="btn-led" onclick="toggleDevice('led')">
+          <span class="dev-name">Đèn LED 12V</span>
+          <span class="dev-state" id="st-led">TẮT</span>
+        </button>
+      </div>
+      <div id="log">Sẵn sàng.</div>
+    </div>
+
+    <div class="test-panel">
+      <h3>Công cụ giả lập dữ liệu (Test khi chưa cắm ESP32)</h3>
+      <p>Bấm các nút dưới đây để ghi thử dữ liệu lên Firebase và kiểm tra giao diện Web hoạt động.</p>
+      <div class="test-actions">
+        <button class="btn-test" onclick="simulateData(false)">Gửi dữ liệu mẫu (Đủ nước)</button>
+        <button class="btn-test" onclick="simulateData(true)">Giả lập cạn nước H1 (Test cảnh báo)</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const FIREBASE_URL = "https://baitaploniot-5548b-default-rtdb.asia-southeast1.firebasedatabase.app";
+
+    let state = {
+      autoMode: true,
+      drip: false, mist: false, fert: false, fan: false, led: false
+    };
+
+    function setLog(msg) {
+      document.getElementById("log").textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    }
+
+    function renderControls() {
+      const modeText = document.getElementById("modeText");
+      const btnMode = document.getElementById("btnMode");
+      modeText.textContent = state.autoMode ? "TỰ ĐỘNG (AUTO)" : "THỦ CÔNG (MANUAL)";
+      modeText.style.color = state.autoMode ? "#2563eb" : "#d97706";
+      btnMode.textContent = state.autoMode ? "Chuyển sang THỦ CÔNG" : "Chuyển sang TỰ ĐỘNG";
+      btnMode.className = state.autoMode ? "btn-mode" : "btn-mode manual";
+
+      ["drip", "mist", "fert", "fan", "led"].forEach(key => {
+        const btn = document.getElementById("btn-" + key);
+        const lbl = document.getElementById("st-" + key);
+        btn.disabled = state.autoMode;
+        btn.classList.toggle("on", !!state[key]);
+        lbl.textContent = state[key] ? "ĐANG BẬT" : "ĐANG TẮT";
+      });
+    }
+
+    async function fetchSystemData() {
+      try {
+        const res = await fetch(`${FIREBASE_URL}/system.json`);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+
+        const badge = document.getElementById("connStatus");
+        badge.textContent = "Đã kết nối Firebase";
+        badge.className = "badge";
+
+        if (!data || !data.sensors) return;
+        const s = data.sensors;
+
+        document.getElementById("airTemp").textContent   = `${Number(s.airTemp ?? 0).toFixed(1)} °C`;
+        document.getElementById("airHum").textContent    = `${Number(s.airHum ?? 0).toFixed(0)} %`;
+        document.getElementById("soilMoist").textContent = `${s.soilMoist ?? 0} %`;
+        document.getElementById("soilTemp").textContent  = `${Number(s.soilTemp ?? 0).toFixed(1)} °C`;
+        document.getElementById("light").textContent     = `${s.light ?? 0} %`;
+
+        const wEl = document.getElementById("waterLevel");
+        const fEl = document.getElementById("fertLevel");
+        const waterOk = (s.waterLevel ?? 100) > 0;
+        const fertOk  = (s.fertLevel ?? 100) > 0;
+
+        wEl.textContent = waterOk ? "ĐỦ NƯỚC" : "CẠN NƯỚC";
+        wEl.className = "value " + (waterOk ? "ok" : "low");
+        fEl.textContent = fertOk ? "ĐỦ PHÂN" : "CẠN PHÂN";
+        fEl.className = "value " + (fertOk ? "ok" : "low");
+
+        const alerts = [];
+        if (!waterOk) alerts.push("CẢNH BÁO: Thùng nước H1 đã cạn — Hệ thống tự động khóa bơm tưới & phun sương!");
+        if (!fertOk)  alerts.push("CẢNH BÁO: Thùng phân bón H2 đã cạn — Hệ thống tự động khóa bơm phân!");
+        const alertBox = document.getElementById("alertBox");
+        alertBox.textContent = alerts.join(" | ");
+        alertBox.classList.toggle("show", alerts.length > 0);
+
+        if (data.status) {
+          state = { ...state, ...data.status };
+          renderControls();
+        }
+      } catch (err) {
+        const badge = document.getElementById("connStatus");
+        badge.textContent = "Lỗi kết nối Firebase";
+        badge.className = "badge offline";
+      }
+    }
+
+    async function sendControl(patchObj) {
+      try {
+        await fetch(`${FIREBASE_URL}/control.json`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patchObj)
+        });
+        // Cap nhat luon node status de test giao dien ngay khi chua cam ESP32
+        await fetch(`${FIREBASE_URL}/system/status.json`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patchObj)
+        });
+        state = { ...state, ...patchObj };
+        renderControls();
+        setLog("Đã gửi lệnh lên Firebase: " + JSON.stringify(patchObj));
+      } catch (e) {
+        setLog("Lỗi gửi lệnh: " + e.message);
+      }
+    }
+
+    function toggleMode() {
+      sendControl({ autoMode: !state.autoMode });
+    }
+
+    function toggleDevice(key) {
+      if (state.autoMode) return;
+      sendControl({ [key]: !state[key] });
+    }
+
+    async function simulateData(lowWater) {
+      const sample = {
+        sensors: {
+          airTemp: lowWater ? 34.5 : 28.4,
+          airHum: lowWater ? 45 : 68,
+          soilMoist: lowWater ? 30 : 55,
+          soilTemp: 26.2,
+          light: 72,
+          waterLevel: lowWater ? 0 : 100,
+          fertLevel: 100
+        },
+        status: {
+          ...state,
+          drip: lowWater ? false : state.drip,
+          mist: lowWater ? false : state.mist
+        }
+      };
+      await fetch(`${FIREBASE_URL}/system.json`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sample)
+      });
+      setLog(lowWater ? "Đã gửi dữ liệu giả lập CẠN NƯỚC lên Firebase." : "Đã gửi dữ liệu giả lập BÌNH THƯỜNG lên Firebase.");
+      fetchSystemData();
+    }
+
+    renderControls();
+    fetchSystemData();
+    setInterval(fetchSystemData, 2000);
+  </script>
+</body>
+</html>
